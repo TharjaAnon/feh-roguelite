@@ -1,6 +1,6 @@
+from pathlib import Path
 # Resume after reload (seed + assignment + progress), deploy cap, recruit offer, seed re-entry. Both viewports.
 import json
-from pathlib import Path
 from playwright.sync_api import sync_playwright
 URL=Path(__file__).resolve().parent.joinpath('index.html').as_uri()
 errs=[]
@@ -29,6 +29,8 @@ def run(w,h,tag):
         assert pg.evaluate('FEH_DEBUG.getState().roster.length')==5
         pg.click('[data-tab=shop]'); pg.wait_for_timeout(200)
         offered=pg.locator('.row[data-offer]').count(); print(tag,'recruit offers round1:',offered); assert offered==3
+        if not pg.locator('[data-act=buy-unit]').count():   # phone: the detail drawer starts closed, so tap a recruit row first
+            pg.locator('.row[data-offer]').first.locator('.name').click(); pg.wait_for_timeout(150)
         pg.locator('[data-act=buy-unit]:not([disabled])').first.click(); pg.wait_for_timeout(100)
         pg.click('[data-tab=main]'); pg.click('[data-act=begin]'); pg.wait_for_timeout(200)
         while pg.locator('[data-act=foe]:not([disabled])').count():

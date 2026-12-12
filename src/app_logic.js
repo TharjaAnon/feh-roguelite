@@ -55,6 +55,13 @@
         img: typeof u.img === 'string' && u.img.indexOf('data:image/') === 0 ? u.img : ''
       };
       rec.character = charKeyOf({ name: name, character: u.character });
+      const pk = parseKitText(rec.kit);
+      ['weaponName', 'refine', 'assist', 'special', 'a', 'b', 'c'].forEach(function (k) { rec[k] = typeof u[k] === 'string' ? u[k].trim() : pk[k]; });
+      STAT_KEYS.forEach(function (k, i) {
+        const x = u[k] !== undefined && u[k] !== '' ? Number(u[k]) : (pk.stats ? pk.stats[i] : NaN);
+        rec[k] = isFinite(x) ? x : null;
+      });
+      if (!rec.kit) rec.kit = buildKitText(rec);
       out.push(rec);
     });
     const chars = new Set(out.map(function (u) { return u.character; }));
@@ -74,6 +81,7 @@
     QUEENS = (queens && queens.length ? queens : FEH_QUEENS).map(function (n) {
       return CHAR_VERSIONS[n] ? n : (UNIT_INDEX[n] ? UNIT_INDEX[n].character : n);
     }).filter(function (c) { return CHAR_VERSIONS[c]; });
+    RANK_CACHE = null;
     rosterSource = source;
   }
 
@@ -91,6 +99,157 @@
       const r = sanitizeRoster({ units: FEH_UNIT_DATA, queens: FEH_QUEENS });
       applyRoster(r.units, r.queens, 'built-in');
     }
+  }
+
+  // ─── Kit + stats helpers: structured fields (weaponName/refine/assist/special/a/b/c, hp/atk/spd/def/res); the legacy "kit" text is still accepted ───
+  const STAT_KEYS = ['hp', 'atk', 'spd', 'def', 'res'];
+  const STAT_LABELS = ['HP', 'Atk', 'Spd', 'Def', 'Res'];
+  function parseKitText(kit) {
+    const o = { weaponName: '', refine: '', assist: '', special: '', a: '', b: '', c: '', note: [], stats: null };
+    String(kit || '').split(/\n/).forEach(function (raw) {
+      const l = raw.trim();
+      let m;
+      if (!l) return;
+      if ((m = l.match(/^Weapon:\s*(.+)$/))) {
+        const w = m[1].match(/^(.*?)\s*\((.+)\)$/);
+        if (w && !/^Utility/.test(m[1])) { o.weaponName = w[1]; o.refine = w[2]; } else o.weaponName = m[1];
+      } else if ((m = l.match(/^Assist:\s*(.+)$/))) o.assist = m[1];
+      else if ((m = l.match(/^Special:\s*(.+)$/))) o.special = m[1];
+      else if ((m = l.match(/^A:\s*(.+)$/))) o.a = m[1];
+      else if ((m = l.match(/^B:\s*(.+)$/))) o.b = m[1];
+      else if ((m = l.match(/^C:\s*(.+)$/))) o.c = m[1];
+      else if ((m = l.match(/^Stats:\s*(.+)$/))) {
+        const n = m[1].split('/').map(function (x) { return parseFloat(x); });
+        if (n.length === 5 && n.every(isFinite)) o.stats = n;
+      } else if ((m = l.match(/^Note:\s*(.+)$/))) o.note.push(m[1]);
+      else o.note.push(l);
+    });
+    return o;
+  }
+  function buildKitText(r) {
+    const L = [];
+    if (r.weaponName) L.push('Weapon: ' + r.weaponName + (r.refine ? ' (' + r.refine + ')' : ''));
+    if (r.special) L.push('Special: ' + r.special);
+    if (r.a) L.push('A: ' + r.a);
+    if (r.b) L.push('B: ' + r.b);
+    if (r.c) L.push('C: ' + r.c);
+    if (r.assist) L.push('Assist: ' + r.assist);
+    if (r.hp != null && r.atk != null && r.spd != null && r.def != null && r.res != null) L.push('Stats: ' + [r.hp, r.atk, r.spd, r.def, r.res].join(' / '));
+    return L.join('\n');
+  }
+  function unitStats(d) { // [hp, atk, spd, def, res] or null
+    if (!d) return null;
+    const v = STAT_KEYS.map(function (k) { return d[k]; });
+    return v.every(function (x) { return typeof x === 'number' && isFinite(x); }) ? v : null;
+  }
+
+  // ─── Stat ranks vs. every unit in the roster ───
+  // HP/Atk/Spd/Def/Res: 11 equal percentile bands E..S.  BST: 5 equal bands, B..S only.  Ties use the mid-rank.
+  const RANKS_11 = ['E', 'E+', 'D', 'D+', 'C', 'C+', 'B', 'B+', 'A', 'A+', 'S'];
+  const RANKS_BST = ['B', 'B+', 'A', 'A+', 'S'];
+  let RANK_CACHE = null;
+  function midPct(sorted, v) {
+    let below = 0, eq = 0;
+    for (let i = 0; i < sorted.length; i++) { if (sorted[i] < v) below++; else if (sorted[i] === v) eq++; }
+    return (below + 0.5 * eq) / sorted.length;
+  }
+  function rankTables() {
+    if (RANK_CACHE) return RANK_CACHE;
+    const cols = [[], [], [], [], [], []];
+    ALL_UNITS.forEach(function (n) {
+      const s = unitStats(UNIT_INDEX[n]);
+      if (!s) return;
+      s.forEach(function (x, i) { cols[i].push(x); });
+      cols[5].push(s.reduce(function (a, b) { return a + b; }, 0));
+    });
+    RANK_CACHE = { cols: cols, n: cols[0].length };
+    return RANK_CACHE;
+  }
+  function statRanks(name) { // -> { vals: [hp,atk,spd,def,res,bst], ranks: [...] } or null
+    const s = unitStats(UNIT_INDEX[name]);
+    const t = rankTables();
+    if (!s || !t.n) return null;
+    const vals = s.concat([s.reduce(function (a, b) { return a + b; }, 0)]);
+    const ranks = vals.map(function (v, i) {
+      const p = midPct(t.cols[i], v);
+      return i < 5 ? RANKS_11[Math.min(10, Math.floor(p * 11))] : RANKS_BST[Math.min(4, Math.floor(p * 5))];
+    });
+    return { vals: vals, ranks: ranks };
+  }
+
+  // ─── weapon colour / movement helpers ───
+  function wColor(weapon) { // red / blue / green / colorless
+    const w = String(weapon || '').trim();
+    const m = w.match(/^([RBGC]) /);
+    if (m) return { R: 'red', B: 'blue', G: 'green', C: 'colorless' }[m[1]];
+    return { Sword: 'red', Lance: 'blue', Axe: 'green' }[w] || 'colorless';
+  }
+  const COLOR_ORDER = ['red', 'blue', 'green', 'colorless'];
+  const MOVE_ORDER = ['Infantry', 'Armored', 'Cavalry', 'Flying'];
+  // consistent rival-team order: captain first, then by weapon colour (R, B, G, C), then name
+  function sortTeamUnits(units, captain) {
+    return units.slice().sort(function (a, b) {
+      if (a === captain) return -1;
+      if (b === captain) return 1;
+      const ca = COLOR_ORDER.indexOf(wColor((UNIT_INDEX[a] || {}).weapon)), cb = COLOR_ORDER.indexOf(wColor((UNIT_INDEX[b] || {}).weapon));
+      return ca - cb || (a < b ? -1 : a > b ? 1 : 0);
+    });
+  }
+
+  // ─── Escort guard planner (organiser only: pairs each non-Queen hero with a Queen, 3 guards per Queen) ───
+  const GUARD_CAP = 3;
+  function guardMap() { if (!S.guards) S.guards = {}; if (!S.guardUndo) S.guardUndo = []; return S.guards; }
+  function guardCandidates() { return S.roster.filter(function (u) { return !u.isQueen && u.status !== 'dead'; }).map(function (u) { return u.name; }); }
+  function queenList() { return S.roster.filter(function (u) { return u.isQueen; }).map(function (u) { return u.name; }); }
+  function guardsOf(queen) {
+    const g = guardMap(), cand = guardCandidates();
+    return cand.filter(function (n) { return g[n] === queen; });
+  }
+  function unassignedGuards() {
+    const g = guardMap(), qs = queenList();
+    return guardCandidates().filter(function (n) { return qs.indexOf(g[n]) < 0; });
+  }
+  function guardSnapshot() {
+    guardMap();
+    S.guardUndo.push(JSON.stringify(S.guards));
+    if (S.guardUndo.length > 30) S.guardUndo.shift();
+  }
+  function assignGuard(hero, queen) { // queen null = send back to the waiting strip; returns false if refused
+    const g = guardMap();
+    if (guardCandidates().indexOf(hero) < 0) return false;
+    if (queen) {
+      const q = getUnit(queen);
+      if (!q || !q.isQueen || q.status === 'dead') return false;
+      if (g[hero] !== queen && guardsOf(queen).length >= GUARD_CAP) return false;
+    }
+    if ((g[hero] || null) === (queen || null)) return true;
+    guardSnapshot();
+    if (queen) g[hero] = queen; else delete g[hero];
+    S.guardsOk = false;
+    return true;
+  }
+  function autoAssignGuards() { // fills free slots, always topping up the emptiest living Queen first; keeps existing pairs
+    const g = guardMap();
+    const qs = queenList().filter(function (q) { return getUnit(q).status !== 'dead'; });
+    const waiting = unassignedGuards();
+    if (!qs.length || !waiting.length) return 0;
+    guardSnapshot();
+    let n = 0;
+    waiting.forEach(function (h) {
+      let best = null, bc = GUARD_CAP;
+      qs.forEach(function (q) { const c = guardsOf(q).length; if (c < bc) { bc = c; best = q; } });
+      if (best) { g[h] = best; n++; }
+    });
+    if (!n) S.guardUndo.pop();
+    S.guardsOk = false;
+    return n;
+  }
+  function undoGuards() {
+    guardMap();
+    if (!S.guardUndo.length) return false;
+    S.guards = JSON.parse(S.guardUndo.pop());
+    S.guardsOk = false;
+    return true;
   }
 
   // ─── Seeded RNG ──────────────────────────────────────────────────
@@ -252,7 +411,7 @@
       const captain = units[Math.floor(rng() * units.length)];
       teams.push({
         id: t + 1, name: teamNameFor(captain), c1: styles[t][0], c2: styles[t][1], emblem: styles[t][2],
-        captain: captain, units: units,
+        captain: captain, units: sortTeamUnits(units, captain),   // captain first, then colour order R/B/G/C, then name
         fielded: rngShuffle(units.slice(), rng)   // Escort fields the first 4 of this order
       });
     }
@@ -296,7 +455,10 @@
       totalGoldEarned: 0,
       stagesCleared: 0,
       combatActionsUnlocked: true,
-      stageRanks: {}
+      stageRanks: {},
+      guards: {},      // Escort planner: hero -> Queen
+      guardUndo: [],
+      guardsOk: false
     };
   }
 

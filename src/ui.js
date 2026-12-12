@@ -33,7 +33,7 @@
     'Deflect Magic': 'Ignores the first injury each stage.',
     'Deflect Missile': 'Ignores the first injury each stage.'
   };
-  const UI = { tab: 'main', sel: {}, info: false };
+  const UI = { tab: 'main', sel: {}, info: false, planSel: null, shopView: (function () { try { return localStorage.getItem('feh_fw_shopview') === 'grid' ? 'grid' : 'list'; } catch (e) { return 'list'; } })() };
   let lastPhase = null;
 
   // ─── small helpers ──────────────────────────────────────────────
@@ -174,8 +174,12 @@
   function sec(label, right) { return '<div class="sec">' + label + (right ? '<span class="r">' + right + '</span>' : '') + '</div>'; }
   function chipx(k, v, ic) { return '<span class="chipx">' + (ic ? icon(ic) : '') + '<span class="k">' + k + '</span>' + (v !== undefined ? '<b>' + v + '</b>' : '') + '</span>'; }
   function tagx(t, cls) { return '<span class="tagx ' + (cls || '') + '">' + t + '</span>'; }
+  const SEL_NONE = '\u0000none';   // tap-again-to-close: the inline detail of this list is collapsed
   function selKey(ctx, keys, dflt) {
     let k = UI.sel[ctx];
+    // phone lists of units start with no detail drawer open until a row is tapped
+    if (k === undefined && isNarrow() && (ctx === 'unit' || ctx === 'shop' || ctx === 'start')) { UI.sel[ctx] = SEL_NONE; return SEL_NONE; }
+    if (k === SEL_NONE && isNarrow()) return SEL_NONE;   // desktop keeps showing the side pane
     if (keys.indexOf(k) < 0) k = (dflt !== undefined && keys.indexOf(dflt) >= 0) ? dflt : keys[0];
     UI.sel[ctx] = k;
     return k;
@@ -280,31 +284,55 @@
   }
 
   // ─── hero detail (status screen) ────────────────────────────────
+  const MOVE_SVG = {
+    Infantry: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.6" fill="currentColor"/><path d="M12 8.5v6M8 11h8M9.5 21l2.5-6.5L14.5 21" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+    Armored: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.5v5.2c0 4.6-3 8.4-7 10.3-4-1.9-7-5.7-7-10.3V5.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 7v9" stroke="currentColor" stroke-width="1.6"/></svg>',
+    Cavalry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 19.5V13a5.5 5.5 0 0 1 11 0v6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M6.5 15h2.2M15.3 15h2.2M6.5 18h2.2M15.3 18h2.2" stroke="currentColor" stroke-width="1.4"/></svg>',
+    Flying: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14c4-1 6-4 7-8 1 3 2.5 4.5 5 5 2 .4 4-.2 6-1.5-1.5 4-4.5 6.5-8.5 7.5L9 20l-1-3.5C6 16.5 4.5 15.5 3 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>'
+  };
+  const COLOR_LABEL = { red: 'Red', blue: 'Blue', green: 'Green', colorless: 'Colorless' };
+  function mvIcon(move) { return '<span class="mv">' + (MOVE_SVG[move] || '') + '</span>'; }
+  function cdot(color) { return '<span class="cdot ' + color + '"></span>'; }
+  function skillStem(skill) { // skill name -> icon file name (no .png)
+    const s = String(skill).toLowerCase().replace(/['\u2019]/g, '').replace(/\s+/g, ' ').trim();
+    if (s === 'distant guard') return 'dist guard';
+    if (/tomebreaker$/.test(s)) return 'tomebreaker-colorize';
+    if (s === 'swordbreaker' || s === 'lancebreaker' || s === 'axebreaker') return s + '-colorize';
+    return s;
+  }
+  function skillIconUri(skill, isWeapon) {
+    if (typeof FEH_SKILL_ICONS === 'undefined') return '';
+    return FEH_SKILL_ICONS[isWeapon ? 'weapon' : skillStem(skill)] || '';
+  }
+  function rankGroup(r) { return (r === 'S' || r === 'A+' || r === 'A') ? 'hi' : (r === 'B+' || r === 'B' || r === 'C+' || r === 'C') ? 'mid' : 'lo'; }
+  function rankBadge(r) {
+    const uri = typeof FEH_RANK_ICONS !== 'undefined' ? FEH_RANK_ICONS[r] : '';
+    return '<span class="rkb rk-' + rankGroup(r) + (r === 'S' ? ' s' : '') + '" data-rank="' + esc(r) + '" title="Rank ' + esc(r) + '">' + (uri ? '<img src="' + uri + '" alt="' + esc(r) + '" draggable="false"/>' : esc(r)) + '</span>';
+  }
+  function kitRow(label, skill, cls, isWeapon, extra) {
+    const uri = skillIconUri(skill, isWeapon);
+    return '<div class="krow ' + cls + '"><span class="kic"><span class="kic-in">' + (uri ? '<img src="' + uri + '" alt="" draggable="false"/>' : '<i></i>') + '</span></span><span class="kl">' + label + '</span><span class="kvv">' + esc(skill) + (extra || '') + '</span></div>';
+  }
   function kitRows(d) {
-    const lines = String(d.kit || '').split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean);
-    if (!lines.length) return '<div class="hint" style="margin:0">No build entered yet \u2014 add it in the data block, or Import roster in the Archives.</div>';
-    const LAB = { Weapon: 'Weapon', Special: 'Special', A: 'A skill', B: 'B skill', C: 'C skill' };
-    const kv = {}, plain = [];
-    lines.forEach(function (l) {
-      const m = l.match(/^(Weapon|Special|A|B|C|Stats|Note):\s*(.+)$/);
-      if (m) kv[m[1]] = m[2]; else plain.push(l);
-    });
+    if (!d) return '';
+    const has = d.weaponName || d.assist || d.special || d.a || d.b || d.c;
+    if (!has) return '<div class="hint" style="margin:0">No build entered yet \u2014 add it in the data block, or Import roster in the Archives.</div>';
     let h = '';
-    ['Weapon', 'Special', 'A', 'B', 'C'].forEach(function (k) {
-      if (!kv[k]) return;
-      let v = esc(kv[k]);
-      if (k === 'Weapon') { const w = kv[k].match(/^(.*?)\s*\((.+)\)$/); if (w && !/^Utility/.test(kv[k])) v = esc(w[1]) + ' <small class="refine">' + esc(w[2]) + '</small>'; }
-      h += '<div class="kv k-' + k + '"><span class="kl">' + LAB[k] + '</span><span class="kvv">' + v + '</span></div>';
-    });
-    if (kv.Stats) {
-      const n = kv.Stats.split('/').map(function (x) { return x.trim(); });
-      const L = ['HP', 'Atk', 'Spd', 'Def', 'Res'];
-      if (n.length === 5) h += '<div class="kstats" title="Final stats (sacred seals already included)">' + n.map(function (x, i) { return '<span><i>' + L[i] + '</i><b>' + esc(x) + '</b></span>'; }).join('') + '</div>' +
-        '<div class="hint" style="margin:2px 0 0">Stats are final \u2014 seals already included.</div>';
-      else plain.push('Stats: ' + kv.Stats);
-    }
-    if (kv.Note) plain.push(kv.Note);
-    return h + plain.map(function (l) { return '<div class="kit">' + icon('i-sword') + '<span>' + esc(l) + '</span></div>'; }).join('');
+    if (d.weaponName) h += kitRow('Weapon', d.weaponName, 'k-Weapon', true, d.refine ? ' <small class="refine">' + esc(d.refine) + '</small>' : '');
+    if (d.assist) h += kitRow('Assist', d.assist, 'k-Assist');
+    if (d.special) h += kitRow('Special', d.special, 'k-Special');
+    if (d.a) h += kitRow('A skill', d.a, 'k-A');
+    if (d.b) h += kitRow('B skill', d.b, 'k-B');
+    if (d.c) h += kitRow('C skill', d.c, 'k-C');
+    parseKitText(d.kit).note.forEach(function (l) { h += '<div class="kit">' + icon('i-sword') + '<span>' + esc(l) + '</span></div>'; });
+    return h;
+  }
+  function statTiles(name) {
+    const sr = statRanks(name);
+    if (!sr) return '';
+    return sec('Stats &amp; Ranks', 'vs. all ' + ALL_UNITS.length + ' heroes') + '<div class="stiles">' + sr.vals.map(function (v, i) {
+      return '<span class="stile' + (i === 5 ? ' bst' : '') + '"><i>' + (i < 5 ? STAT_LABELS[i] : 'BST') + '</i><b>' + v + '</b>' + rankBadge(sr.ranks[i]) + '</span>';
+    }).join('') + '</div><div class="hint sthint">Stats are final \u2014 seals already included.</div>';
   }
   function unitSub(name) { // list subtitle: version · weapon · move
     const d = UNIT_INDEX[name] || {};
@@ -317,32 +345,123 @@
     const tags = [];
     if (isCap) tags.push(tagx(icon('i-crown') + 'Captain', 'gold'));
     if (u && u.isQueen) tags.push(tagx(icon('i-crown') + 'Queen', 'gold'));
+    if (d.weapon) tags.push(tagx(cdot(wColor(d.weapon)) + esc(d.weapon), ''));
+    if (d.move) tags.push(tagx(mvIcon(d.move) + esc(d.move), ''));
     if (d.role) tags.push(tagx(esc(d.role), 'blue'));
     if (u) {
       const stTxt = u.status === 'dead' ? 'Fallen' : u.status === 'injured' ? 'Injured' : u.status === 'away_mission' ? 'Away' : (S.deployed.includes(name) ? 'Deployed' : 'Ready');
       tags.push(tagx(stTxt, u.status === 'dead' || u.status === 'injured' ? 'red' : (S.deployed.includes(name) ? 'green' : '')));
     }
-    let h = '<div class="ud-top">' + pf(name, 'lg' + (isCap ? ' cap' : '')) + '<div><h3>' + esc(shortName(name)) + '</h3><div class="sub">' + esc(d.title && d.title !== 'Base' ? d.title + ' \u00b7 ' : '') + esc([d.weapon, d.move].filter(Boolean).join(' \u00b7 ')) + '</div><div class="tags">' + tags.join('') + '</div></div></div>';
-    h += '<div class="ud-cols"><div>' + sec('Combat Stats') + '<div class="statlist">' +
-      '<div class="st"><span>Role</span><b>' + esc(d.role || '\u2014') + '</b></div><div class="st"><span>Weapon</span><b>' + esc(d.weapon || '\u2014') + '</b></div>' +
-      '<div class="st"><span>Move</span><b>' + esc(d.move || '\u2014') + '</b></div><div class="st"><span>Version</span><b>' + esc(d.title || 'Base') + '</b></div></div>';
+    let h = '<div class="ud-top">' + pf(name, 'lg' + (isCap ? ' cap' : '')) + '<div><h3>' + esc(shortName(name)) + '</h3><div class="sub">' + esc((d.title && d.title !== 'Base' ? d.title : 'Base') + ' version') + '</div><div class="tags">' + tags.join('') + '</div></div></div>';
+    h += '<div class="ud-cols"><div>' + statTiles(name);
     if (u) {
-      h += sec('Roguelite Stats') + '<div class="statlist">' +
+      h += sec('Roguelite') + '<div class="statlist">' +
         '<div class="st"><span>Kills</span><b>' + u.totalKills + (u.totalKills ? '<i>\u25B2</i>' : '') + '</b></div><div class="st"><span>This round</span><b>' + u.killsThisStage + '</b></div>' +
         '<div class="st"><span>Status</span><b>' + esc(u.status.replace('_', ' ')) + '</b></div><div class="st"><span>Seal</span><b>' + esc(u.seal || 'none') + '</b></div></div>';
     }
     h += '</div><div>';
-    if (u) {
-      h += sec('Equipped Seal') + (u.seal ? '<div class="ability"><b>' + esc(u.seal) + '</b><span>' + esc(SEAL_INFO[u.seal] || '') + '</span></div>' : '<div class="hint" style="margin:0">No seal equipped.</div>');
+    if (u && u.seal) {
+      h += sec('Equipped Seal') + '<div class="ability"><b>' + esc(u.seal) + '</b><span>' + esc(SEAL_INFO[u.seal] || '') + '</span></div>';
     }
-    h += sec('Kit / Build') + kitRows(d) + '</div></div>';
+    h += sec('Kit / Build', 'Fortune\u2019s Weave icons') + '<div class="kitbox">' + kitRows(d) + '</div></div></div>';
     if (actions) h += '<div class="btn-row">' + actions + '</div>';
     return h;
   }
   function showUnitInfo(name) {
     const title = '<div class="modal-title"><h3>' + esc(shortName(name)) + '</h3></div>';
-    openModal(title + unitDetail(name, '<button class="btn" data-act="close-modal">Close</button>'), true, true, 'unit');
+    let acts = '<button class="btn" data-act="close-modal">Close</button>';
+    if (S && S.phase === 'prep' && recruitsAvailable().indexOf(name) >= 0) {
+      const price = recruitPrice(), full = livingCount() >= rosterCap();
+      acts = '<button class="btn primary" data-act="recruit-modal" data-name="' + esc(name) + '"' + (S.gold < price || full ? ' disabled' : '') + '>Recruit \u00b7 ' + price + ' g</button>' + acts;
+    }
+    openModal(title + unitDetail(name, acts), true, true, 'unit');
     modalCb = null;
+  }
+
+  // ─── team composition (movement + colour) ───────────────────────
+  function compOf(names) {
+    const mv = {}, co = {};
+    MOVE_ORDER.forEach(function (m) { mv[m] = []; });
+    COLOR_ORDER.forEach(function (c) { co[c] = []; });
+    names.forEach(function (n) {
+      const d = UNIT_INDEX[n] || {};
+      if (mv[d.move]) mv[d.move].push(n);
+      co[wColor(d.weapon)].push(n);
+    });
+    return { mv: mv, co: co };
+  }
+  function compRow(label, lead, list) {
+    return '<div class="crow' + (list.length ? '' : ' zero') + '"><span class="cl">' + lead + '<span class="ct">' + label + '</span><b class="cn">' + list.length + '</b></span><span class="cf">' +
+      (list.length ? list.map(function (n) { return '<span class="pf xs" title="' + esc(n) + '">' + portraitHtml(n) + '</span>'; }).join('') : '<em>\u2014</em>') + '</span></div>';
+  }
+  function teamCompPanel() {
+    const c = compOf(S.deployed);
+    const mvRows = MOVE_ORDER.map(function (m) { return compRow(m, mvIcon(m), c.mv[m]); }).join('');
+    const coRows = COLOR_ORDER.map(function (k) { return compRow(COLOR_LABEL[k], cdot(k), c.co[k]); }).join('');
+    return panel('Team Composition', '<div class="comp2"><div><div class="comphd">Movement</div>' + mvRows + '</div><div><div class="comphd">Color</div>' + coRows + '</div></div>', { right: 'Deployed ' + S.deployed.length });
+  }
+  function compStrip(names) { // one summary line: movement counts | colour counts
+    const c = compOf(names);
+    return '<span class="cs">' + MOVE_ORDER.map(function (m) { return '<span class="mc' + (c.mv[m].length ? '' : ' zero') + '" title="' + m + '">' + mvIcon(m) + c.mv[m].length + '</span>'; }).join('') + '</span><span class="csep"></span>' +
+      '<span class="cs">' + COLOR_ORDER.map(function (k) { return '<span class="mc' + (c.co[k].length ? '' : ' zero') + '" title="' + COLOR_LABEL[k] + '">' + cdot(k) + c.co[k].length + '</span>'; }).join('') + '</span>';
+  }
+  function rivalCompPanel() {
+    const team = currentTeam();
+    return panel('Next Rival', '<div class="rivhead">' + medal(team.emblem, 'lg') + '<div class="rn"><b>' + esc(team.name) + '</b><small>' + team.units.length + ' foes \u00b7 Round ' + S.stage + '</small></div><span class="rcap">' + icon('i-crown', 'inl gold') + ' Captain ' + esc(shortName(team.captain)) + '</span></div>' +
+      faceStrip(team) + '<div class="cmpstrip"><span class="who">Foes</span>' + compStrip(team.units) + '</div><div class="cmpstrip you"><span class="who">You</span>' + compStrip(S.deployed) + '</div>', { right: 'Round ' + S.stage + ' \u00b7 Next match', cls: 'rival' });
+  }
+  // all 8 rival teams at once: dealt at the start of the run, never hidden
+  function rivalsOverview() {
+    const cards = S.teams.map(function (t, i) {
+      const done = t.units.filter(function (n) { return S.rivalsDefeated.includes(n); }).length;
+      return '<div class="rvteam"><div class="rvh">' + medal(t.emblem) + '<b>' + (i + 1) + '. ' + esc(t.name) + '</b><span class="r">' + esc(stageName(i + 1)) + (done ? ' \u00b7 ' + done + '/' + t.units.length : '') + '</span></div><div class="rvg">' +
+        t.units.map(function (n) {
+          const d = UNIT_INDEX[n] || {}, cap = n === t.captain, beat = S.rivalsDefeated.includes(n);
+          return '<div class="rvu' + (cap ? ' cap' : '') + (beat ? ' beat' : '') + '" role="button" tabindex="0" data-act="info-shop" data-unit="' + esc(n) + '">' + pf(n, 'sm' + (cap ? ' cap' : '')) +
+            '<span class="rn"><span class="rl">' + (cap ? icon('i-crown', 'inl gold') : '') + esc(shortName(n)) + (d.title && d.title !== 'Base' ? ' <i>' + esc(d.title) + '</i>' : '') + '</span><small>' + cdot(wColor(d.weapon)) + esc([d.weapon, d.move].filter(Boolean).join(' \u00b7 ')) + '</small></span></div>';
+        }).join('') + '</div></div>';
+    }).join('');
+    return panel('All 8 Rival Teams', cards + '<p class="hint">All 8 teams are dealt now \u2014 nothing is hidden. Teams are in round order; each team lists its captain first, then by weapon colour (red, blue, green, colorless), then by name.</p>', { right: S.teams.length + ' \u00d7 ' + TEAM_SIZE + ' foes', cls: 'rivals-all' });
+  }
+
+  // ─── Escort: tap-to-assign Queen planner ────────────────────────
+  function plannerHtml() {
+    const qs = queenList(), cap = GUARD_CAP, waiting = unassignedGuards(), sel = UI.planSel && guardCandidates().indexOf(UI.planSel) >= 0 ? UI.planSel : null;
+    UI.planSel = sel;
+    const assigned = guardCandidates().length - waiting.length;
+    const qcards = qs.map(function (q) {
+      const d = UNIT_INDEX[q] || {}, u = getUnit(q), dead = u.status === 'dead';
+      const gs = guardsOf(q);
+      const slots = [];
+      for (let i = 0; i < cap; i++) {
+        const g = gs[i];
+        slots.push(g ? '<span class="gchip' + (g === sel ? ' sel' : '') + '" role="button" tabindex="0" data-act="plan-pick" data-unit="' + esc(g) + '" title="' + esc(g) + '">' + pf(g, 'md') + '</span>' :
+          '<span class="gslot" role="button" tabindex="0" data-act="plan-queen" data-unit="' + esc(q) + '">+</span>');
+      }
+      const here = sel && guardMap()[sel] === q;
+      return '<div class="qcard' + (sel && !dead && (here || gs.length < cap) ? ' open' : '') + (sel && !dead && !here && gs.length >= cap ? ' full' : '') + (dead ? ' dead' : '') + '" role="button" tabindex="0" data-act="plan-queen" data-unit="' + esc(q) + '">' +
+        '<div class="qtop">' + pf(q, 'lg cap') + '<div class="qinfo"><div class="qn">' + icon('i-crown', 'gold') + '<b>' + esc(shortName(q)) + '</b>' + (d.title && d.title !== 'Base' ? '<small>' + esc(d.title) + '</small>' : '') + '</div>' +
+        '<div class="qs">' + cdot(wColor(d.weapon)) + esc(d.weapon || '') + mvIcon(d.move) + esc(d.move || '') + '</div></div><span class="qcount">' + gs.length + ' / ' + cap + '</span></div>' +
+        '<div class="qguards"><span class="gl">Guards</span>' + slots.join('') + '<span class="gnames">' + (gs.length ? esc(gs.map(shortName).join(', ')) : (dead ? 'Fallen' : '')) + '</span></div></div>';
+    }).join('');
+    const strip = waiting.length ? waiting.map(function (n) {
+      const s = statRanks(n);
+      return '<div class="wcard' + (n === sel ? ' sel' : '') + '" role="button" tabindex="0" data-act="plan-pick" data-unit="' + esc(n) + '">' + pf(n, 'lg') + '<b>' + esc(shortName(n)) + '</b><small>' + (s ? 'BST ' + s.vals[5] : '') + '</small></div>';
+    }).join('') : '<p class="hint" style="margin:6px 0 0">Everyone has a Queen to guard.</p>';
+    return '<section class="fw planner"><div class="phead"><span class="pcrown">' + icon('i-crown', 'gold') + '</span><div><b>Assign Guards to Queens</b><small>' + (sel ? (guardMap()[sel] ? 'Moving <b>' + esc(shortName(sel)) + '</b> \u2014 tap another Queen, or her own Queen to unassign' : 'Assigning <b>' + esc(shortName(sel)) + '</b> \u2014 tap a Queen') : 'Tap a hero, then tap a Queen') + '</small></div><span class="pcount"><b>' + assigned + ' / ' + (qs.length * cap) + '</b> assigned</span></div>' +
+      '<div class="fw-b">' + qcards + '</div>' +
+      '<div class="fw-b wait"><div class="sec" style="margin-top:0">Unassigned Heroes<span class="r">' + waiting.length + ' waiting</span></div><div class="wstrip">' + strip + '</div></div>' +
+      '<div class="fw-b pbtns"><button class="btn" data-act="plan-undo"' + (S.guardUndo && S.guardUndo.length ? '' : ' disabled') + '>\u2039 Undo</button><button class="btn" data-act="plan-auto"' + (waiting.length ? '' : ' disabled') + '>' + icon('i-dice') + 'Auto Assign</button><button class="btn primary' + (S.guardsOk ? ' ok' : '') + '" data-act="plan-ok">' + (S.guardsOk ? '\u2713 Confirmed' : 'Confirm') + '</button></div>' +
+      '<p class="hint pnote">Planner only \u2014 records who guards which Queen; combat rules are unchanged.</p></section>';
+  }
+
+  // ─── Market: list / grid of wandering recruits ──────────────────
+  function marketGridHtml(names, selKeyStr, price) {
+    return '<div class="mgrid">' + names.map(function (n) {
+      const d = UNIT_INDEX[n] || {};
+      return '<div class="gcard' + ('u:' + n === selKeyStr ? ' sel' : '') + '" role="button" tabindex="0" data-act="shop-open" data-unit="' + esc(n) + '">' + pf(n, 'gp') +
+        '<b>' + esc(shortName(n)) + '</b><em class="gt">' + esc(d.title && d.title !== 'Base' ? d.title : '\u00a0') + '</em><span class="gs">' + cdot(wColor(d.weapon)) + mvIcon(d.move) + '</span><span class="cost">' + price + 'g</span></div>';
+    }).join('') + '</div>';
   }
 
   // ─── rival teams / recruits helpers ─────────────────────────────
@@ -409,6 +528,7 @@
       '<div class="cols lr" style="margin-top:12px"><div class="stack">' + seed +
         panel('The Five', '<div class="colhead"><span>Name</span><span class="r">' + (isEsc ? 'crowns = Queens' : 'captain leads') + '</span></div>' + listWithInline(rows, S.starters.indexOf(sel), det) +
           (isEsc ? '<p class="hint">Escort: if all three Queens fall, the run is lost. The other two are bodyguards \u2014 recruit more as the rounds pass.</p>' : '')) +
+        rivalsOverview() +
       '</div>' + desk(panel(esc(shortName(sel)), det)) + '</div>' +
       '<div class="actionbar"><button class="btn ghost" data-act="setup-back">Back</button><button class="btn primary big" data-act="begin-tournament">Begin the Games</button></div>';
   }
@@ -422,7 +542,7 @@
       faceStrip(team) + '<div class="hint">' + icon('i-crown', 'inl gold') + ' Captain <b>' + esc(team.captain) + '</b></div>');
   }
   function scoutPanel() {
-    return teamPanel(currentTeam(), S.stage, 'Next Opponent', 'Next match') + (S.mode === 'escort' ? '' : '');
+    return rivalCompPanel();
   }
   function arrivalNote() {
     const avail = recruitsAvailable();
@@ -482,9 +602,10 @@
     return intelHtml() + herald() + '<div class="cols lr" style="margin-top:12px"><div class="stack">' +
         panel('Battle Formation', '<div class="colhead"><span>Equipped</span><span class="r">Slot</span></div><div class="list">' + slotRows.join('') + '</div>' +
           '<p class="hint">Four heroes take the field each round \u2014 tap a hero below to deploy; tap a filled slot to withdraw. The rest wait in the barracks.</p>', { right: S.deployed.length + ' / ' + DEPLOY_CAP }) +
+        teamCompPanel() + scoutPanel() + (S.mode === 'escort' ? plannerHtml() : '') +
         panel('Barracks', '<div class="colhead"><span>Name</span><span class="r">Status</span></div>' + listWithInline(rosterRows, names.indexOf(sel), det), { right: livingCount() + ' / ' + rosterCap() + ' heroes' }) +
       '</div><div class="stack">' + desk(panel(esc(shortName(sel)), det, { cls: 'pane' })) + '' +
-        scoutPanel() + arrivalNote() + sealPanel + supportPanel + '</div></div>' +
+        arrivalNote() + sealPanel + supportPanel + '</div></div>' +
       '<div class="actionbar"><span class="ab-info"><b>' + S.deployed.length + ' / ' + DEPLOY_CAP + '</b> deployed</span>' +
         '<button class="btn primary big" data-act="begin"' + (S.deployed.length ? '' : ' disabled') + '>Begin Combat</button></div>';
   }
@@ -622,6 +743,7 @@
     const company = S.starters.map(function (n) { return '<div class="rslot here" role="button" tabindex="0" data-act="info-shop" data-unit="' + esc(n) + '">' + pf(n, n === S.captain ? 'cap' : '') + '<span>' + esc(shortName(n)) + '</span></div>'; }).join('');
     return '<div class="cols cal" style="margin-top:12px"><div class="col-l">' + panel(icLabel('Rival Teams', 'i-flag'), '<div class="list">' + teamRows.join('') + '</div>', { cls: 'flat' }) + '</div>' +
       '<div class="col-c">' + objective + dial + '</div><div class="col-r">' + events + '</div></div>' +
+      '<div style="margin-top:12px">' + rivalsOverview() + '</div>' +
       '<div class="cols two" style="margin-top:12px">' +
         panel(esc(team.name), '<div class="colhead"><span>Lineup</span><span class="r">Result</span></div><div class="list">' + unitsRows + '</div>') +
         '<div class="stack">' + panel('Wandering Heroes', recruitTracker() + '<p class="hint">Recruiting is optional. They arrive 3 / 2 / 2 / 2 / 2 / 2 at the start of rounds 1\u20136 and wait in town until hired.</p>', { right: S.recruits.offered.length + ' met \u00b7 ' + S.recruits.hired.length + ' hired \u00b7 ' + N_RECRUIT }) +
@@ -665,8 +787,15 @@
     });
     const heads = '<div class="colhead"><span>Facilities</span><span class="r">Price</span></div>';
     const empty = items.length ? '' : '<p class="hint">' + (S.stage > SHOP_STAGES ? 'The seal merchants have packed up \u2014 they only trade for rounds 1\u20136. ' : '') + 'Nobody is trading right now.</p>';
+    const gridMode = UI.shopView === 'grid';
+    const toggle = '<div class="vtoggle" role="group" aria-label="View"><button class="vt' + (gridMode ? '' : ' on') + '" data-act="shop-view" data-v="list">' + icon('i-scroll') + 'List</button><button class="vt' + (gridMode ? ' on' : '') + '" data-act="shop-view" data-v="grid"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="2"/></svg>Grid</button></div>';
+    const sealKeys = items.filter(function (i) { return i.kind === 's'; }).map(function (i) { return i.key; });
+    const sealRows = rows.filter(function (r, i) { return items[i].kind === 's'; });
+    const shopBody = toggle + (S.stage > SHOP_STAGES ? '<p class="hint" style="margin:0 0 6px">Seal merchants only trade for rounds 1\u20136.</p>' : '') + (gridMode ?
+      (avail.length ? marketGridHtml(avail, sel, price) + '<p class="hint" style="text-align:center">Tap a recruit to view details \u00b7 Recruit from there.</p>' : '') + (sealRows.length ? heads + listWithInline(sealRows, sealKeys.indexOf(sel), desc) : '') :
+      heads + listWithInline(rows, keys.indexOf(sel), desc)) + empty;
     return herald() + '<div class="cols lr" style="margin-top:12px"><div class="stack">' +
-        panel('Facilities', heads + (S.stage > SHOP_STAGES ? '<p class="hint" style="margin:0 0 6px">Seal merchants only trade for rounds 1\u20136.</p>' : '') + listWithInline(rows, keys.indexOf(sel), desc) + empty, { right: avail.length + ' heroes \u00b7 ' + S.shopSeals.length + ' seals' }) +
+        panel('Wandering Heroes', shopBody, { right: avail.length + ' recruits \u00b7 Barracks ' + livingCount() + '/' + rosterCap() }) +
         '' + desk(panel(null, desc, { cls: 'descbox' })) + '</div>' +
       '<div class="stack">' + panel('Purse', '<div class="orow" style="border:0"><span class="k">' + icon('i-coin') + ' Gold</span><span class="v gold" style="font-size:18px">' + S.gold + ' g</span></div>') +
         panel('Still out there', recruitTracker(), { right: S.recruits.hired.length + ' / ' + N_RECRUIT + ' recruited' }) + '</div></div>' + shopBar;
@@ -716,7 +845,10 @@
   function exportRoster() {
     const units = ALL_UNITS.map(function (n) {
       const u = UNIT_INDEX[n];
-      const o = { name: u.name, character: u.character, title: u.title, weapon: u.weapon, move: u.move, role: u.role, kit: u.kit, pool: u.pool || '' };
+      const o = { name: u.name, character: u.character, title: u.title, weapon: u.weapon, move: u.move, role: u.role };
+      STAT_KEYS.forEach(function (k) { if (u[k] != null) o[k] = u[k]; });
+      ['weaponName', 'refine', 'assist', 'special', 'a', 'b', 'c'].forEach(function (k) { o[k] = u[k] || ''; });
+      o.kit = u.kit; o.pool = u.pool || '';
       if (u.img) o.img = u.img;
       return o;
     });
@@ -754,7 +886,13 @@
     'tab': function (el) { UI.tab = el.getAttribute('data-tab'); render(); window.scrollTo(0, 0); },
     'tab-prev': function () { stepTab(-1); },
     'tab-next': function () { stepTab(1); },
-    'sel': function (el) { const c = el.getAttribute('data-ctx'); let k = el.getAttribute('data-key'); if (c === 'round' || c === 'log') k = +k; UI.sel[c] = k; render(); },
+    'sel': function (el) {
+      const c = el.getAttribute('data-ctx'); let k = el.getAttribute('data-key'); if (c === 'round' || c === 'log') k = +k;
+      // phone lists: tapping the row whose detail is open closes it again
+      if (isNarrow() && (c === 'unit' || c === 'shop' || c === 'start') && el.nextElementSibling && el.nextElementSibling.classList.contains('row-inline') && UI.sel[c] === k) UI.sel[c] = SEL_NONE;
+      else UI.sel[c] = k;
+      render();
+    },
     'sel-foe': function (el) { UI.sel.foe = +el.getAttribute('data-key'); render(); },
     'sel-round': function (el) { UI.sel.round = +el.getAttribute('data-key'); render(); },
     'cal-step': function (el) { UI.sel.round = Math.min(TOTAL_STAGES, Math.max(1, (UI.sel.round || S.stage) + (+el.getAttribute('data-d')))); render(); },
@@ -775,6 +913,20 @@
     'deploy': function (el) { toggleDeploy(el.getAttribute('data-unit')); render(); },
     'info': function (el) { showUnitInfo(el.getAttribute('data-unit')); },
     'info-shop': function (el) { showUnitInfo(el.getAttribute('data-unit')); },
+    'recruit-modal': function (el) { buyUnit(el.getAttribute('data-name')); closeModal(); render(); },
+    'shop-view': function (el) { UI.shopView = el.getAttribute('data-v') === 'grid' ? 'grid' : 'list'; try { localStorage.setItem('feh_fw_shopview', UI.shopView); } catch (e) { /* ignore */ } render(); },
+    'shop-open': function (el) { const n = el.getAttribute('data-unit'); UI.sel.shop = 'u:' + n; render(); showUnitInfo(n); },
+    'plan-pick': function (el) { const n = el.getAttribute('data-unit'); UI.planSel = UI.planSel === n ? null : n; render(); },
+    'plan-queen': function (el) {
+      const q = el.getAttribute('data-unit'), h = UI.planSel;
+      if (!h) { pushToast('Tap a hero first, then tap a Queen.'); return; }
+      const here = guardMap()[h] === q;
+      if (assignGuard(h, here ? null : q)) { UI.planSel = null; } else pushToast(shortName(q) + ' already has ' + GUARD_CAP + ' guards.');
+      render();
+    },
+    'plan-auto': function () { const n = autoAssignGuards(); UI.planSel = null; pushToast(n ? n + ' hero' + (n > 1 ? 'es' : '') + ' assigned.' : 'No free guard slots.'); render(); },
+    'plan-undo': function () { UI.planSel = null; if (!undoGuards()) pushToast('Nothing to undo.'); render(); },
+    'plan-ok': function () { guardMap(); S.guardsOk = true; pushToast('Guard assignments confirmed.'); render(); },
     'buy-unit': function (el) { buyUnit(el.getAttribute('data-name')); render(); },
     'buy-seal': function (el) { buySeal(el.getAttribute('data-name')); render(); },
     'equip': function () {
