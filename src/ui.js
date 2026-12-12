@@ -228,10 +228,9 @@
         return '<div class="gem-bar" title="' + k + ' ' + S.love[k] + '"><span>' + k.slice(0, 3) + '</span><i><b style="width:' + S.love[k] + '%"></b></i><em>' + S.love[k] + '</em></div>';
       }).join('') + '</div>';
     }
-    hud.innerHTML = '<div class="hud-row"><div class="hud-nav">' + icon('i-chev-l', 'hud-chev') +
-      '<button class="shoulder" data-act="tab-prev" aria-label="Previous screen"' + (live ? '' : ' disabled') + '>L</button>' +
+    hud.innerHTML = '<div class="hud-row"><div class="hud-nav">' +
       '<div class="hud-titlebox"><div class="hud-title">' + esc(info.t) + '</div>' + dots + '</div>' +
-      '<button class="shoulder" data-act="tab-next" aria-label="Next screen"' + (live ? '' : ' disabled') + '>R</button>' + icon('i-chev', 'hud-chev') + '</div>' +
+      '</div>' +
       '<div class="hud-desc">' + esc(info.d) + '</div><div class="hud-right">' + right + '</div></div>' + love;
     const dd = $('datedial');
     if (live) {
@@ -327,12 +326,37 @@
     parseKitText(d.kit).note.forEach(function (l) { h += '<div class="kit">' + icon('i-sword') + '<span>' + esc(l) + '</span></div>'; });
     return h;
   }
+  // ─── Yu Phas-style stat block: 2-col list with thin colour-coded bars + circular pentagon radar ───
+  const STAT_RANGE = {};
+  function statRange(i) { // roster min/max of stat i (0..5) so bars and radar are normalised against all heroes
+    if (!STAT_RANGE[i]) {
+      const c = rankTables().cols[i];
+      STAT_RANGE[i] = { lo: Math.min.apply(null, c), hi: Math.max.apply(null, c) };
+    }
+    return STAT_RANGE[i];
+  }
+  function statNorm(i, v) { const r = statRange(i); return r.hi > r.lo ? Math.max(0, Math.min(1, (v - r.lo) / (r.hi - r.lo))) : 0.5; }
+  function radarSvg(vals) {
+    const cx = 100, cy = 100, R = 56;
+    const pt = function (i, f) { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f]; };
+    const fx = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
+    let s = '<svg class="radar" viewBox="0 0 200 200" role="img" aria-label="Stat radar vs. all ' + ALL_UNITS.length + ' heroes" xmlns="http://www.w3.org/2000/svg">' +
+      '<circle cx="100" cy="100" r="94" fill="#06191b" stroke="#c8a86b" stroke-opacity=".55" stroke-width="1.2"/><circle cx="100" cy="100" r="90" fill="none" stroke="#c8a86b" stroke-opacity=".22" stroke-width="1"/>';
+    [0.25, 0.5, 0.75, 1].forEach(function (f) { s += '<circle cx="100" cy="100" r="' + (R * f) + '" fill="none" stroke="#3e615e" stroke-opacity="' + (f === 1 ? .9 : .6) + '" stroke-width="1"/>'; });
+    for (let i = 0; i < 5; i++) { s += '<line x1="100" y1="100" x2="' + pt(i, 1)[0].toFixed(1) + '" y2="' + pt(i, 1)[1].toFixed(1) + '" stroke="#3e615e" stroke-opacity=".8" stroke-width="1"/>'; }
+    const fs = [0, 1, 2, 3, 4].map(function (i) { return 0.16 + 0.84 * statNorm(i, vals[i]); });
+    s += '<polygon points="' + fs.map(function (f, i) { return fx(pt(i, f)); }).join(' ') + '" fill="#d8b878" fill-opacity=".36" stroke="#efd596" stroke-width="2" stroke-linejoin="round"/>';
+    fs.forEach(function (f, i) { const p = pt(i, f); s += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3" fill="#ffe8c4" stroke="#8a6a35" stroke-width="1"/>'; });
+    STAT_LABELS.forEach(function (lab, i) { const p = pt(i, 1.45); s += '<text x="' + p[0].toFixed(1) + '" y="' + (p[1] + 5).toFixed(1) + '" text-anchor="middle" font-size="16" fill="#d8b878" font-family="inherit" letter-spacing=".5">' + lab + '</text>'; });
+    return s + '</svg>';
+  }
   function statTiles(name) {
     const sr = statRanks(name);
     if (!sr) return '';
-    return sec('Stats &amp; Ranks', 'vs. all ' + ALL_UNITS.length + ' heroes') + '<div class="stiles">' + sr.vals.map(function (v, i) {
-      return '<span class="stile' + (i === 5 ? ' bst' : '') + '"><i>' + (i < 5 ? STAT_LABELS[i] : 'BST') + '</i><b>' + v + '</b>' + rankBadge(sr.ranks[i]) + '</span>';
-    }).join('') + '</div><div class="hint sthint">Stats are final \u2014 seals already included.</div>';
+    const list = sr.vals.map(function (v, i) {
+      return '<span class="stile s' + i + (i === 5 ? ' bst' : '') + '"><i>' + (i < 5 ? STAT_LABELS[i] : 'BST') + '</i><b>' + v + '</b>' + rankBadge(sr.ranks[i]) + '<span class="sbar"><span style="width:' + Math.round(8 + 92 * statNorm(i, v)) + '%"></span></span></span>';
+    }).join('');
+    return sec('Stats &amp; Ranks', 'vs. all ' + ALL_UNITS.length + ' heroes') + '<div class="ystats"><div class="stiles">' + list + '</div><div class="yradar">' + radarSvg(sr.vals) + '</div></div><div class="hint sthint">Stats are final \u2014 seals already included.</div>';
   }
   function unitSub(name) { // list subtitle: version · weapon · move
     const d = UNIT_INDEX[name] || {};
