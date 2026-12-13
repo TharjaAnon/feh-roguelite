@@ -12,7 +12,16 @@
   --nav-h: 58px; --safe-b: env(safe-area-inset-bottom, 0px); --hud-h: 56px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; background: var(--bg0); overscroll-behavior-y: none; }
+html { -webkit-text-size-adjust: 100%; background: #000; overscroll-behavior-y: none; }
+/* iPhone notch / hinge safe-area — pure black */
+body::before {
+  content: '';
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  height: env(safe-area-inset-top, 0px);
+  background: #000;
+  pointer-events: none;
+}
+
 body { font-family: var(--font-body); font-size: 14.5px; color: var(--text); min-height: 100vh; min-height: 100dvh; overscroll-behavior-y: none; -webkit-touch-callout: none; line-height: 1.4;
   background: radial-gradient(ellipse 90% 70% at 50% 35%, #12292f 0%, #0b1c21 45%, #040c10 100%); background-attachment: fixed; }
 body.modal-open { overflow: hidden; }
@@ -34,7 +43,10 @@ h1, h2, h3, h4, .fw-h, .btn, .hud-title { font-family: var(--font-head); font-we
 
 /* ═════ top bar ═════ */
 #hud { position: sticky; top: 0; z-index: 50; margin: 0 -12px; padding: 8px 14px 6px; padding-top: calc(8px + env(safe-area-inset-top, 0px));
-  background: linear-gradient(180deg, rgba(3, 10, 13, .96), rgba(6, 18, 22, .88)); border-bottom: 1px solid var(--line); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  background:
+    linear-gradient(#000, #000) top / 100% env(safe-area-inset-top, 0px) no-repeat,
+    linear-gradient(180deg, rgba(3, 10, 13, .96), rgba(6, 18, 22, .88));
+  border-bottom: 1px solid var(--line); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .hud-row { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .hud-nav { display: flex; align-items: center; gap: 10px; flex: none; }
 .shoulder { width: 22px; height: 20px; display: grid; place-items: center; border: 1px solid var(--silver); border-radius: 4px; font: 700 11px var(--font-body); color: var(--cream); background: linear-gradient(180deg, #355057, #1b3036); }
@@ -536,7 +548,10 @@ h1, h2, h3, h4, .fw-h, .btn, .hud-title { font-family: var(--font-head); font-we
 .tagx, .pillbtn, .chipx, .shoulder, .tab, .gem-bar, .pill small, .bub small, .colhead, .stile i { font-family: var(--font-ui); }
 
 /* ── top bar ── */
-#hud { background: linear-gradient(180deg, rgba(3, 14, 17, .97), rgba(6, 24, 27, .92)); border-bottom: 1px solid #3e615e; box-shadow: 0 1px 0 rgba(200, 168, 107, .28), 0 6px 14px rgba(0, 0, 0, .35); }
+#hud { background:
+    linear-gradient(#000, #000) top / 100% env(safe-area-inset-top, 0px) no-repeat,
+    linear-gradient(180deg, rgba(3, 14, 17, .97), rgba(6, 24, 27, .92));
+  border-bottom: 1px solid #3e615e; box-shadow: 0 1px 0 rgba(200, 168, 107, .28), 0 6px 14px rgba(0, 0, 0, .35); }
 .hud-title { font-variant: small-caps; letter-spacing: .12em; font-size: 20px; color: #ffe8c4; text-shadow: 0 0 6px rgba(202, 185, 157, .5), 0 1px 0 #000; }
 .pdots i.on { background: #ffe8c4; box-shadow: 0 0 5px #cab99d; }
 .hud-desc { color: #d6c8a2; }
@@ -655,3 +670,121 @@ input, textarea, select { font-family: var(--font-body); }
 .yradar { display: block; align-self: center; } .yradar .radar { display: block; width: 100%; height: auto; filter: drop-shadow(0 0 6px rgba(200, 168, 107, .18)); }
 @media (max-width: 420px) { .stile .rkb { width: 30px; height: 29px; } .stile .rkb img { width: 30px; height: 29px; } .ystats { grid-template-columns: minmax(0, 1fr) 138px; gap: 4px; } }
 @media (min-width: 701px) { .ystats { grid-template-columns: minmax(0, 1fr) 150px; } }
+
+/* ═════ battle screen — option C (2×3 foe tiles, one-row party) ═════ */
+.battle-c { display: grid; gap: 10px; margin-top: 0; grid-template-columns: minmax(0, 1fr); }
+.battle-c .fw-h.bc-h { justify-content: space-between; text-align: left; }
+.battle-c .bh-r { font: 500 13px var(--font-ui); color: #d8b878; letter-spacing: .02em; font-variant: normal; }
+.foe-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ftile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 4px; text-align: center; cursor: pointer;
+  border: 1px solid #24484a; background: rgba(4, 16, 18, .55); }
+.ftile.sel { border-color: #c8a86b; box-shadow: inset 0 0 0 1px rgba(200, 168, 107, .35); }
+.ftile.done { opacity: .6; }
+/* portraits are always square: fixed equal width/height, never flex-shrunk on one axis */
+.ft-in { display: contents; }
+.ftile .pf.ft-pf { flex: 0 0 auto; width: 56px; height: 56px; aspect-ratio: 1 / 1; border-color: #c8a86b; border-radius: 2px; }
+.ftile .ft-name { max-width: 100%; font-size: 14px; font-weight: 600; line-height: 1.15; color: #f3ead0; }
+.ftile .ft-name .ic { color: var(--gold); }
+.ftile .ft-sub { max-width: 100%; color: #b9b184; font: 12px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ftile .pillbtn, .ftile .ft-done { margin-top: 2px; width: 96px; height: 30px; min-width: 0; flex: 0 0 auto; }
+.ftile .ft-done { display: inline-flex; align-items: center; justify-content: center; gap: 4px; color: var(--gold-hi); font: 600 13px var(--font-head); }
+.party4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; align-items: stretch; }
+/* fixed rows so a wrapped name never shifts that card's buttons */
+.pcard { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 30px 15px 28px 28px; justify-items: center; align-items: center; row-gap: 3px;
+  min-width: 0; padding: 5px 3px; text-align: center; border: 1px solid #2c5556; background: rgba(3, 14, 17, .7); }
+.pcard.dead { opacity: .5; } .pcard.injured { border-color: #8c4642; }
+.pcard .pf.pc-pf { flex: 0 0 auto; width: 44px; height: 44px; aspect-ratio: 1 / 1; border-color: #c8a86b; border-radius: 2px; }
+.pcard .pc-name { max-width: 100%; align-self: center; font-size: 12.5px; font-weight: 600; line-height: 1.15; }
+.pcard .pc-st { max-width: 100%; color: #b9b184; font: 11px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard.injured .pc-st { color: #f2b0aa; }
+.pcard .btn { width: 100%; min-width: 0; padding: 0 2px; height: 28px; min-height: 0; }
+.bc-intel { padding: 4px 8px; font-size: 12.5px; color: #dfe7e3; border: 1px solid #3e615e; background: rgba(4, 16, 18, .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-ranks { display: none; }
+.bc-barranks { display: none; }
+.bc-ranks.show { display: block; border: 1px solid #8d7344; background: linear-gradient(180deg, #072126, #05171b); padding: 4px 6px 6px; }
+.bc-ranks-h { display: flex; justify-content: space-between; font-variant: small-caps; letter-spacing: .08em; color: #f0d9a4; font-size: 14px; padding: 0 2px 3px; }
+.bc-ranks-h .r { font-variant: normal; letter-spacing: 0; color: #d8b878; font: 12px var(--font-ui); }
+.rank-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.rank-grid .rank-row { flex-direction: column; gap: 1px; justify-content: center; padding: 3px 2px; text-align: center; border: 1px solid #2c5556; font-size: 12.5px; }
+.rank-grid .rank-row .r { margin-left: 0; font-size: 12px; }
+.rank-grid .rank-row small { display: none; }
+@media (min-width: 701px) {
+  .battle-c { grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); align-items: start; margin-top: 10px; }
+  .battle-c .bc-intel { grid-column: 1 / -1; }
+  .battle-c .bc-foes { grid-column: 1; grid-row: 2; }
+  .battle-c .bc-party { grid-column: 1; grid-row: 3; }
+  .battle-c .bc-ranks { grid-column: 2; grid-row: 2 / span 2; display: block; border: 1px solid var(--silver); padding: 8px; }
+  .rank-grid { grid-template-columns: 1fr; }
+  .rank-grid .rank-row { flex-direction: row; text-align: left; gap: 9px; padding: 3px 10px; }
+  .rank-grid .rank-row .r { margin-left: auto; }
+  .rank-grid .rank-row small { display: inline; }
+  .ftile .pf.ft-pf { width: 72px; height: 72px; }
+  .pcard .pf.pc-pf { width: 60px; height: 60px; }
+}
+@media (max-width: 700px) {
+  /* one-screen battle: lock the page, stack foes / party / bar between HUD and tabs */
+  body:has(.battle-c) { overflow: hidden; height: 100vh; height: 100dvh; }
+  body:has(.battle-c) #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-bottom: calc(64px + var(--safe-b)); }
+  body:has(.battle-c) #view { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 4px; }
+  /* flavor toast ("Wandering heroes arrive in Dagsion…") is not shown over the battle screen */
+  body:has(.battle-c) #toasts { display: none; }
+  .battle-c { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; }
+  .battle-c .bc-foes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .battle-c .bc-foes .fw-h, .battle-c .bc-party .fw-h { padding: 3px 10px 7px; min-height: 0; font-size: 15px; }
+  .battle-c .bc-foes .fw-b { flex: 1; min-height: 0; display: flex; padding: 5px; }
+  .battle-c .foe-grid { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); gap: 5px; }
+  .battle-c .ftile { container-type: size; min-height: 0; overflow: hidden; padding: 4px 4px; gap: 2px; }
+  .battle-c .ftile > *, .battle-c .ft-in > * { flex: 0 0 auto; }
+  .battle-c .ft-sub { flex-shrink: 0; overflow: visible; }
+  /* square portrait scaled to the tile height (text + button take ~62px) */
+  .battle-c .ftile .pf.ft-pf { width: clamp(26px, calc(100cqh - 62px), 58px); height: clamp(26px, calc(100cqh - 62px), 58px); }
+  /* short tiles: put the square portrait beside name / weapon / Defeated so it can stay large */
+  @container (max-height: 92px) {
+    .ft-in { display: grid; width: 100%; height: 100%; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; align-content: center; justify-content: center; justify-items: center; column-gap: 8px; row-gap: 2px; }
+    .battle-c .ftile .ft-in .pf.ft-pf { grid-column: 1; grid-row: 1 / span 3; align-self: center; width: clamp(30px, calc(100cqh - 10px), 64px); height: clamp(30px, calc(100cqh - 10px), 64px); }
+    .ft-in .ft-name { grid-column: 2; grid-row: 1; align-self: end; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ft-in .ft-sub { grid-column: 2; grid-row: 2; font-size: 11px; }
+    .ft-in .pillbtn, .ft-in .ft-done { grid-column: 2; grid-row: 3; align-self: start; margin-top: 0; }
+  }
+  .battle-c .ftile .ft-name { font-size: 13.5px; }
+  .battle-c .ftile .pillbtn, .battle-c .ftile .ft-done { width: 92px; height: 28px; min-height: 0; font-size: 13px; }
+  .battle-c .bc-party, .battle-c .bc-ranks, .battle-c .bc-intel { flex: none; }
+  .battle-c .bc-party .fw-b { padding: 4px 5px 5px; }
+  .battle-c .pcard .pc-st { font-size: 11px !important; }
+  .battle-c .pcard { grid-template-rows: auto 16px 14px 26px 26px; row-gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+  .battle-c .pcard .pf.pc-pf { width: 38px; height: 38px; }
+  .battle-c .pcard .btn.sm { height: 26px; }
+  .battle-c .bc-intel { display: none; }
+  .battle-c .pcard .btn.sm { min-height: 0; height: 28px; font-size: 12px; letter-spacing: 0; }
+  .actionbar.bc-bar { position: static; flex: none; margin-top: 5px; padding: 4px 8px; }
+  /* phone: rank choice lives in the slim bottom bar so the foe tiles keep their size */
+  .battle-c .bc-ranks.show { display: none; }
+  .actionbar.bc-bar.claiming .bc-barranks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; flex: 1; }
+  .actionbar.bc-bar.claiming .bc-claimsheet { display: none; }
+  .bc-rankbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 38px; height: 38px; padding: 0 2px; line-height: 1.1; }
+  .bc-rankbtn b { font-size: 15px; color: var(--gold-hi); }
+  .bc-rankbtn small { font: 11px var(--font-ui) !important; color: #d8c9a0; }
+  .actionbar.bc-bar .btn.big { min-height: 38px; font-size: 14px; }
+}
+@media (max-width: 700px) and (max-height: 760px) {
+  body:has(.battle-c) #app { padding-bottom: calc(74px + var(--safe-b)); }
+}
+
+@media (max-width: 380px) { #tabs .tab { letter-spacing: .02em; padding-left: 4px; padding-right: 4px; font-size: 11px; } #tabs .tab span { white-space: nowrap; } }
+@media (max-width: 380px) {
+  .battle-c .ft-in .pf.ft-pf { width: clamp(30px, calc(100cqh - 14px), 50px) !important; height: clamp(30px, calc(100cqh - 14px), 50px) !important; }
+  .battle-c .ft-in { column-gap: 5px; }
+  .battle-c .ftile .pillbtn, .battle-c .ftile .ft-done { width: 84px; }
+  .battle-c .ft-in .ft-name { font-size: 12.5px; }
+}
+/* horizontal tiles that are very short (rank panel showing): drop the weapon line so the name stays visible */
+@media (max-width: 700px) {
+  @container (max-height: 56px) {
+    .battle-c .ft-in { grid-template-rows: auto auto; }
+    .battle-c .ft-in .pf.ft-pf { grid-row: 1 / span 2; width: clamp(24px, calc(100cqh - 6px), 44px); height: clamp(24px, calc(100cqh - 6px), 44px); }
+    .battle-c .ft-in .ft-name { grid-row: 1; align-self: end; }
+    .battle-c .ft-in .ft-done { height: 22px; }
+    .battle-c .ft-in .ft-sub { display: none; }
+    .battle-c .ft-in .pillbtn, .battle-c .ft-in .ft-done { grid-row: 2; }
+  }
+}

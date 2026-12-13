@@ -634,7 +634,7 @@
         '<button class="btn primary big" data-act="begin"' + (S.deployed.length ? '' : ' disabled') + '>Begin Combat</button></div>';
   }
 
-  // ─── combat (quest list) ────────────────────────────────────────
+  // ─── combat (quest list) — option C: 2×3 foe tiles + one-row party ─
   function viewCombat() {
     const team = currentTeam();
     const allDead = S.foesDefeated >= S.foesTotal;
@@ -645,21 +645,17 @@
       UI.sel.foe = nx ? nx.id : ids[0];
     }
     const sel = UI.sel.foe;
-    const foeRows = S.foes.map(function (f) {
-      const cap = f.name === team.captain;
-      return row({ ctx: 'foe', key: f.id, act: 'sel-foe', sel: f.id === sel, cls: f.dead ? 'done' : '', ic: pf(f.name, cap ? 'cap' : ''),
-        name: esc(f.name), sub: f.dead ? 'Defeated' : esc(UNIT_INDEX[f.name] ? [UNIT_INDEX[f.name].weapon, UNIT_INDEX[f.name].move].filter(Boolean).join(' \u00b7 ') : ''), cells: [cap ? icon('i-crown', 'gold') : '', f.dead ? icon('i-check', 'gold') : (S.rankClaimed ? '' : '<button class="pillbtn on" data-act="foe" data-foe="' + f.id + '">Defeated</button>')] });
-    });
-    const foe = S.foes.filter(function (f) { return f.id === sel; })[0] || S.foes[0];
-    const fd = UNIT_INDEX[foe.name] || {};
+    const tiles = S.foes.map(function (f) {
+      const cap = f.name === team.captain, d = UNIT_INDEX[f.name] || {};
+      const wm = [d.weapon, d.move].filter(Boolean).join(' \u00b7 ');
+      const btn = f.dead ? '<span class="ft-done">' + icon('i-check', 'gold') + ' Defeated</span>'
+        : (S.rankClaimed ? '' : '<button class="pillbtn on" data-act="foe" data-foe="' + f.id + '">Defeated</button>');
+      return '<div class="ftile' + (f.id === sel ? ' sel' : '') + (f.dead ? ' done' : '') + '" data-act="sel-foe" data-ctx="foe" data-key="' + f.id + '" role="button" tabindex="0"><div class="ft-in">' +
+        pf(f.name, 'ft-pf' + (cap ? ' cap' : '')) +
+        '<b class="ft-name" title="' + esc(f.name) + '">' + (cap ? icon('i-crown', 'inl gold') + ' ' : '') + esc(f.name) + '</b>' +
+        '<span class="ft-sub">' + esc(wm) + '</span>' + btn + '</div></div>';
+    }).join('');
     const reserves = S.mode === 'escort' ? team.units.filter(function (n) { return !S.foes.some(function (f) { return f.name === n; }); }) : [];
-    const pct = Math.round(100 * S.foesDefeated / S.foesTotal);
-    const detail = '<div class="ud-top" style="padding-top:0">' + pf(foe.name, 'lg' + (foe.name === team.captain ? ' cap' : '')) + '<div><h3>' + esc(shortName(foe.name)) + '</h3><div class="sub">' + esc(team.name) + (foe.name === team.captain ? ' \u00b7 Captain' : '') + '</div><div class="tags">' + [fd.role, fd.weapon, fd.move].filter(Boolean).map(function (t) { return tagx(esc(t)); }).join('') + '</div></div></div>' +
-      '<div class="band">Objective<span class="r">Round ' + S.stage + ' of ' + TOTAL_STAGES + '</span></div>' +
-      '<div class="chips">' + chipx('Location', esc(stageName(S.stage)), 'i-pin') + chipx('Foes', S.foesDefeated + ' / ' + S.foesTotal, 'i-sword') + '<button class="chipx btn-x" data-act="toggle-info">' + icon('i-info') + ' Toggle Info</button></div>' +
-      '<p style="font-size:13px">' + (foe.dead ? 'Defeat ' + esc(foe.name) + '. <span class="gold">Done.</span>' : 'Defeat ' + esc(foe.name) + ' in the FEH app, then tap <b>Defeated</b> on their row and pick who takes kill credit.') + '</p>' +
-      (UI.info ? '<p class="hint">Tap <b>Defeated</b> only after beating the rival in the FEH app. The crown marks the team captain. Rival units are scored but never join you.' + (reserves.length ? ' In reserve (not fielded): ' + reserves.map(esc).join(', ') + '.' : '') + '</p>' : '') +
-      '';
     const ranks = ['S', 'A', 'B', 'C'].map(function (r) {
       const claimed = S.rankClaimed === r;
       return '<button class="rank-row' + (claimed ? ' claimed' : '') + '" data-act="rank" data-rank="' + r + '"' + (!allDead || S.rankClaimed ? ' disabled' : '') + '><span class="rk">' + r + '</span><span>Rank ' + r + ' <small>\u00d7' + RANK_MULT[r].toFixed(1) + '</small></span>' +
@@ -669,21 +665,25 @@
       const u = getUnit(n);
       if (!u) return '';
       const locked = u.status === 'dead' || S.rankClaimed;
-      return '<div class="fighter ' + u.status + '">' + '<span role="button" tabindex="0" data-act="info" data-unit="' + esc(u.name) + '">' + pf(u.name, 'md') + '</span>' +
-        '<span class="name">' + esc(shortName(u.name)) + (u.isQueen ? ' ' + icon('i-crown', 'inl gold') : '') + '<small>' + (u.seal ? esc(u.seal) + ' \u00b7 ' : '') + (u.status === 'injured' ? 'Injured' : u.status === 'dead' ? 'Fallen' : 'Ready') + ' \u00b7 ' + u.killsThisStage + ' kills</small></span>' +
-        '<span class="fb"><button class="btn danger sm" data-act="injure" data-unit="' + esc(u.name) + '"' + (locked ? ' disabled' : '') + '>Injure</button>' +
-        '<button class="btn danger solid sm" data-act="pkill" data-unit="' + esc(u.name) + '"' + (locked ? ' disabled' : '') + '>Perm. Kill</button></span></div>';
+      return '<div class="pcard ' + u.status + '">' + '<span role="button" tabindex="0" data-act="info" data-unit="' + esc(u.name) + '">' + pf(u.name, 'pc-pf') + '</span>' +
+        '<b class="pc-name" title="' + esc(u.name) + '">' + esc(shortName(u.name)) + (u.isQueen ? ' ' + icon('i-crown', 'inl gold') : '') + '</b>' +
+        '<small class="pc-st">' + (u.status === 'injured' ? 'Injured' : u.status === 'dead' ? 'Fallen' : 'Ready') + ' \u00b7 ' + u.killsThisStage + ' kill' + (u.killsThisStage === 1 ? '' : 's') + '</small>' +
+        '<button class="btn danger sm" data-act="injure" data-unit="' + esc(u.name) + '"' + (locked ? ' disabled' : '') + '>Injure</button>' +
+        '<button class="btn danger solid sm" data-act="pkill" data-unit="' + esc(u.name) + '"' + (locked ? ' disabled' : '') + '>Perm. Kill</button></div>';
     }).join('');
-    return intelHtml() + herald() + '<div class="cols lr" style="margin-top:12px"><div class="stack">' +
-        panel('<span style="color:var(--gold-hi)">' + icon('i-chev-l') + '</span> ' + esc(team.name) + ' <span style="color:var(--gold-hi)">' + icon('i-chev') + '</span>',
-          '<div class="gauge"><i style="width:' + pct + '%"></i><span>' + S.foesDefeated + ' of ' + S.foesTotal + ' defeated</span></div><div style="height:8px"></div><div class="colhead"><span>Name</span><span class="r">Credit</span></div>' + listWithInline(foeRows, ids.indexOf(sel), detail)) +
-        panel('Deployed Party', party, { right: S.deployed.length + ' heroes' }) +
-      '</div><div class="stack">' + desk(panel(icLabel(esc(team.name) + ' \u00b7 ' + esc(shortName(foe.name)), 'i-pin'), detail, { left: true })) + '' +
-        panel(null, '<div class="band" style="margin-top:0">Reward<span class="r">' + (S.rankClaimed ? 'claimed ' + S.rankClaimed : (allDead ? 'choose a rank' : 'defeat all foes first')) + '</span></div><div class="orow"><span class="k">' + icon('i-coin') + ' Gold</span><span class="v gold">pot ' + S.stageGold + ' g</span></div>' + ranks +
-          '<p class="hint">Rank multiplies the round pot only (never your total).</p>') +
-      '</div></div>' +
-      '<div class="actionbar"><span class="ab-info">' + (S.rankClaimed ? 'Rank <b>' + S.rankClaimed + '</b> claimed' : allDead ? 'Claim a rank' : '<b>' + S.foesDefeated + '/' + S.foesTotal + '</b> foes') + '</span>' +
-        (allDead && !S.rankClaimed ? '<button class="btn primary big" data-act="claim-sheet">Claim Rank</button>' : '<button class="btn primary big" data-act="end-combat"' + (!allDead || !S.rankClaimed ? ' disabled' : '') + '>End Combat \u2192 Free Time</button>') + '</div>';
+    const intel = S.mode === 'escort' ? (function () {
+      const isDay = S.stage % 2 === 1;
+      return '<div class="bc-intel">' + icon(isDay ? 'i-sun' : 'i-moon', 'gold') + ' <b>' + (isDay ? 'Day' : 'Night') + ':</b> ' + esc(INTEL[isDay ? 'day' : 'night'][(S.stage - 1) % INTEL[isDay ? 'day' : 'night'].length]) +
+        (reserves.length ? ' <span class="muted">Reserve: ' + reserves.map(esc).join(', ') + '</span>' : '') + '</div>';
+    })() : '';
+    const head = '<span class="bh-t">' + esc(team.name) + '</span><span class="bh-r">Round ' + S.stage + ' of ' + TOTAL_STAGES + ' \u00b7 ' + S.foesDefeated + ' of ' + S.foesTotal + '</span>';
+    return '<div class="battle-c' + (allDead ? ' alldone' : '') + '">' + intel +
+      '<section class="fw bc-foes"><div class="fw-h bc-h">' + head + '</div><div class="fw-b"><div class="foe-grid n' + S.foes.length + '">' + tiles + '</div></div></section>' +
+      (isNarrow() ? '' : '<div class="bc-ranks' + (allDead ? ' show' : '') + '"><div class="bc-ranks-h"><span>Reward</span><span class="r">' + (S.rankClaimed ? 'claimed ' + S.rankClaimed : 'choose a rank') + ' \u00b7 pot ' + S.stageGold + ' g</span></div><div class="rank-grid">' + ranks + '</div></div>') +
+      panel('Deployed Party', '<div class="party4">' + party + '</div>', { right: S.deployed.length + ' heroes', cls: 'bc-party' }) +
+      '</div>' +
+      '<div class="actionbar bc-bar' + (allDead && !S.rankClaimed ? ' claiming' : '') + '"><span class="ab-info">' + (S.rankClaimed ? 'Rank <b>' + S.rankClaimed + '</b> claimed' : allDead ? 'Claim a rank' : '<b>' + S.foesDefeated + '/' + S.foesTotal + '</b> foes') + '</span>' +
+        (allDead && !S.rankClaimed ? '<span class="bc-barranks">' + ['S', 'A', 'B', 'C'].map(function (r) { return '<button class="btn bc-rankbtn" data-act="rank" data-rank="' + r + '"><b>' + r + '</b><small>≈ ' + Math.floor(S.stageGold * RANK_MULT[r]) + ' g</small></button>'; }).join('') + '</span><button class="btn primary big bc-claimsheet" data-act="claim-sheet">Claim Rank</button>' : '<button class="btn primary big" data-act="end-combat"' + (!allDead || !S.rankClaimed ? ' disabled' : '') + '>End Combat → Free Time</button>') + '</div>';
   }
 
   // ─── aftermath (facilities) ─────────────────────────────────────
